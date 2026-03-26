@@ -18,22 +18,25 @@ JIRA_EMAIL = os.getenv("JIRA_EMAIL")
 JIRA_API_TOKEN = os.getenv("JIRA_API_TOKEN")
 
 PROJECT_KEY = "ATL"
-PROJECT_LINK = f"{JIRA_URL}/jira/software/projects/{PROJECT_KEY}/summary" if JIRA_URL else ""
-
 MODEL_NAME = "gpt-4o-mini"
 
 if not OPENAI_API_KEY:
-    raise ValueError("Missing OPENAI_API_KEY")
+    raise ValueError("Missing OPENAI_API_KEY in environment.")
 if not JIRA_URL or not JIRA_EMAIL or not JIRA_API_TOKEN:
-    raise ValueError("Missing one or more Jira environment variables")
+    raise ValueError("Missing one or more Jira environment variables.")
+
+PROJECT_LINK = f"{JIRA_URL}/jira/software/projects/{PROJECT_KEY}/summary"
 
 client = OpenAI(api_key=OPENAI_API_KEY)
 
-st.set_page_config(page_title="AI Jira Planning Assistant", layout="wide")
-
+st.set_page_config(
+    page_title="AI Jira Planning Assistant",
+    page_icon="🟩",
+    layout="wide",
+)
 
 # ----------------------------
-# STYLING
+# STYLES
 # ----------------------------
 def inject_styles() -> None:
     st.markdown(
@@ -68,29 +71,9 @@ def inject_styles() -> None:
         .hero-subtitle {
             color: #24362b;
             font-size: 1.05rem;
-            line-height: 1.7;
-            margin-top: 0.75rem;
-            margin-bottom: 1.1rem;
-        }
-
-        .top-actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px;
-            margin-top: 16px;
-            margin-bottom: 10px;
-        }
-
-        .top-pill {
-            display: inline-block;
-            background: #dcebdd;
-            color: #335340;
-            border-radius: 999px;
-            padding: 8px 14px;
-            font-size: 0.9rem;
-            font-weight: 700;
-            margin-right: 8px;
-            margin-bottom: 8px;
+            line-height: 1.75;
+            margin-top: 0.85rem;
+            margin-bottom: 1.2rem;
         }
 
         .info-strip {
@@ -98,8 +81,14 @@ def inject_styles() -> None:
             border: 1px solid rgba(60, 90, 69, 0.12);
             border-radius: 16px;
             padding: 14px 16px;
-            margin: 14px 0 22px 0;
+            margin: 10px 0 24px 0;
             color: #335340;
+        }
+
+        .jira-link a {
+            color: #335340 !important;
+            font-weight: 700;
+            text-decoration: none;
         }
 
         .section-card {
@@ -118,6 +107,15 @@ def inject_styles() -> None:
             font-size: 1.05rem;
         }
 
+        .mini-label {
+            color: #5e7164;
+            font-size: 0.83rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
         .decision-box {
             background: #f8fbf8;
             border-left: 4px solid #4a765b;
@@ -127,26 +125,11 @@ def inject_styles() -> None:
             margin-bottom: 14px;
         }
 
-        .mini-label {
-            color: #5e7164;
-            font-size: 0.86rem;
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
-            font-weight: 700;
-            margin-bottom: 8px;
-        }
-
         .item-title {
             color: #1d2f24;
             font-weight: 700;
             font-size: 1.02rem;
             margin-bottom: 8px;
-        }
-
-        .jira-link a {
-            color: #335340 !important;
-            font-weight: 700;
-            text-decoration: none;
         }
 
         .small-note {
@@ -160,7 +143,7 @@ def inject_styles() -> None:
             border-radius: 10px !important;
             border: none !important;
             font-weight: 700 !important;
-            padding: 0.7rem 1rem !important;
+            padding: 0.72rem 1rem !important;
         }
 
         .stButton button:hover {
@@ -170,6 +153,18 @@ def inject_styles() -> None:
         div[data-testid="stTextArea"] textarea {
             border-radius: 14px !important;
             border: 1px solid rgba(60, 90, 69, 0.18) !important;
+            box-shadow: none !important;
+        }
+
+        div[data-testid="stTextArea"] textarea:focus {
+            border: 1px solid #4a765b !important;
+            box-shadow: 0 0 0 1px #4a765b !important;
+            outline: none !important;
+        }
+
+        div[data-testid="stTextArea"] {
+            border: none !important;
+            box-shadow: none !important;
         }
 
         code {
@@ -182,7 +177,6 @@ def inject_styles() -> None:
 
 
 inject_styles()
-
 
 # ----------------------------
 # GENERIC HELPERS
@@ -220,6 +214,10 @@ def truncate(text: str, limit: int = 500) -> str:
     if not text:
         return ""
     return text if len(text) <= limit else text[:limit] + "..."
+
+
+def chunks(lst: List[Dict[str, Any]], size: int) -> List[List[Dict[str, Any]]]:
+    return [lst[i:i + size] for i in range(0, len(lst), size)]
 
 
 # ----------------------------
@@ -315,7 +313,6 @@ def get_existing_epics() -> List[Dict[str, Any]]:
 
 
 def get_existing_stories_for_epic(epic_key: str) -> List[Dict[str, Any]]:
-    # Team-managed Jira generally exposes the parent relationship.
     status, project_payload = get_project_metadata()
     if status != 200:
         return []
@@ -355,7 +352,7 @@ def get_existing_stories_for_epic(epic_key: str) -> List[Dict[str, Any]]:
 
 
 # ----------------------------
-# ADF DESCRIPTION BUILDERS
+# ADF BUILDERS
 # ----------------------------
 def adf_paragraph(text: str) -> Dict[str, Any]:
     return {
@@ -425,7 +422,7 @@ def build_adf_description(
 
 
 # ----------------------------
-# AI DECISION HELPERS
+# AI HELPERS
 # ----------------------------
 def call_json_model(system_prompt: str, user_prompt: str) -> Dict[str, Any]:
     response = client.chat.completions.create(
@@ -440,14 +437,44 @@ def call_json_model(system_prompt: str, user_prompt: str) -> Dict[str, Any]:
     return safe_json_load(raw)
 
 
-def ai_choose_or_create_epic(requirement_text: str, existing_epics: List[Dict[str, Any]]) -> Dict[str, Any]:
-    system_prompt = "You are a senior technical program manager making Jira hierarchy decisions. Return only strict JSON."
+def decompose_requirement(requirement_text: str) -> Dict[str, Any]:
+    system_prompt = "You are a senior technical program manager decomposing messy requirements into independent work items. Return only strict JSON."
 
     user_prompt = f"""
-You are deciding whether a new requirement belongs under an existing Jira epic or requires a new epic.
+Break the messy requirement below into independent work items.
 
 Requirement:
 {requirement_text}
+
+Return ONLY JSON in this exact structure:
+{{
+  "work_items": [
+    {{
+      "title": "string",
+      "description": "string",
+      "reason": "short explanation of why this is its own item"
+    }}
+  ]
+}}
+
+Rules:
+- Separate unrelated initiatives
+- Keep related details together
+- Do not merge API integrations with password reset work unless they are clearly the same initiative
+- Produce between 1 and 8 work items
+- Titles should be concise and professional
+"""
+    return call_json_model(system_prompt, user_prompt)
+
+
+def ai_choose_or_create_epic(work_item: Dict[str, Any], existing_epics: List[Dict[str, Any]]) -> Dict[str, Any]:
+    system_prompt = "You are a senior technical program manager making Jira epic decisions. Return only strict JSON."
+
+    user_prompt = f"""
+You are deciding whether this work item belongs under an existing Jira epic or requires a new epic.
+
+Work item:
+{json.dumps(work_item, indent=2)}
 
 Existing epics:
 {json.dumps(existing_epics, indent=2)}
@@ -464,29 +491,28 @@ Return ONLY JSON in this exact structure:
 }}
 
 Rules:
-- Choose "existing" only if there is a clearly strong match.
-- Choose "new" if the requirement introduces a meaningfully different initiative.
-- If decision is "existing", epic_key must be populated and new_epic must still be present but can be a placeholder draft.
-- If decision is "new", epic_key must be null and new_epic must be meaningful.
+- Choose "existing" only if there is a clearly strong match
+- If a work item obviously maps to an existing epic, use that epic
+- Choose "new" if the work item is meaningfully different from existing epics
 """
     return call_json_model(system_prompt, user_prompt)
 
 
-def ai_plan_within_epic(
-    requirement_text: str,
+def ai_choose_or_create_story(
+    work_item: Dict[str, Any],
     selected_epic: Dict[str, Any],
     existing_stories: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    system_prompt = "You are a senior technical program manager planning work under an existing Jira epic. Return only strict JSON."
+    system_prompt = "You are a senior technical program manager making Jira story decisions. Return only strict JSON."
 
     user_prompt = f"""
-You are planning work under this existing epic:
+You are deciding whether this work item belongs under an existing story/task within a selected epic or requires a new story.
+
+Work item:
+{json.dumps(work_item, indent=2)}
 
 Selected epic:
 {json.dumps(selected_epic, indent=2)}
-
-New requirement:
-{requirement_text}
 
 Existing stories/tasks already under this epic:
 {json.dumps(existing_stories, indent=2)}
@@ -510,22 +536,23 @@ Return ONLY JSON in this exact structure:
 }}
 
 Rules:
-- Choose "existing" only if one existing story is clearly the best fit.
-- Choose "new" if this should be a separate story under the same epic.
-- Always return 0 to 4 tasks.
-- Acceptance criteria should be concrete and testable.
+- Choose "existing" only if one existing story/task is clearly the best fit
+- If there is already a password reset story and this item is clearly password reset work, choose the existing story
+- Create a new story only when the work item is distinct from existing stories/tasks
+- Create 0 to 3 tasks
+- Acceptance criteria should be testable
 """
     return call_json_model(system_prompt, user_prompt)
 
 
-def ai_plan_new_hierarchy(requirement_text: str) -> Dict[str, Any]:
-    system_prompt = "You are a senior technical program manager creating Jira hierarchy proposals. Return only strict JSON."
+def ai_plan_for_new_epic(work_item: Dict[str, Any]) -> Dict[str, Any]:
+    system_prompt = "You are a senior technical program manager creating Jira planning structures. Return only strict JSON."
 
     user_prompt = f"""
-Create a clean Jira hierarchy from this messy requirement:
+Create a Jira structure for this work item.
 
-Requirement:
-{requirement_text}
+Work item:
+{json.dumps(work_item, indent=2)}
 
 Return ONLY JSON in this exact structure:
 {{
@@ -549,54 +576,70 @@ Return ONLY JSON in this exact structure:
 Rules:
 - Create exactly 1 epic
 - Create exactly 1 primary story
-- Create 1 to 4 supporting tasks
-- The story should represent the most sensible first slice of work
-- Acceptance criteria should be testable
+- Create 0 to 3 tasks
+- The story should be the most sensible first slice of work
 """
     return call_json_model(system_prompt, user_prompt)
 
 
 def generate_full_plan(requirement_text: str) -> Dict[str, Any]:
     existing_epics = get_existing_epics()
+    decomposition = decompose_requirement(requirement_text)
+    work_items = decomposition.get("work_items", [])
 
-    epic_decision = ai_choose_or_create_epic(requirement_text, existing_epics)
+    plan_items: List[Dict[str, Any]] = []
 
-    if epic_decision.get("decision") == "existing" and epic_decision.get("epic_key"):
-        chosen_epic_key = epic_decision["epic_key"]
-        selected_epic = next((epic for epic in existing_epics if epic["key"] == chosen_epic_key), None)
+    for item in work_items:
+        epic_decision = ai_choose_or_create_epic(item, existing_epics)
 
-        if not selected_epic:
-            # Fallback to new if AI returns a bad key
-            new_hierarchy = ai_plan_new_hierarchy(requirement_text)
-            return {
-                "mode": "new_epic",
-                "epic_decision": epic_decision,
-                "selected_epic": None,
-                "existing_epics": existing_epics,
-                "existing_stories": [],
-                "plan": new_hierarchy,
-            }
+        if epic_decision.get("decision") == "existing" and epic_decision.get("epic_key"):
+            chosen_epic_key = epic_decision["epic_key"]
+            selected_epic = next((epic for epic in existing_epics if epic["key"] == chosen_epic_key), None)
 
-        existing_stories = get_existing_stories_for_epic(chosen_epic_key)
-        inside_plan = ai_plan_within_epic(requirement_text, selected_epic, existing_stories)
+            if not selected_epic:
+                new_plan = ai_plan_for_new_epic(item)
+                plan_items.append(
+                    {
+                        "work_item": item,
+                        "mode": "new_epic",
+                        "epic_decision": epic_decision,
+                        "selected_epic": None,
+                        "existing_stories": [],
+                        "plan": new_plan,
+                    }
+                )
+                continue
 
-        return {
-            "mode": "existing_epic",
-            "epic_decision": epic_decision,
-            "selected_epic": selected_epic,
-            "existing_epics": existing_epics,
-            "existing_stories": existing_stories,
-            "inside_plan": inside_plan,
-        }
+            existing_stories = get_existing_stories_for_epic(chosen_epic_key)
+            story_plan = ai_choose_or_create_story(item, selected_epic, existing_stories)
 
-    new_hierarchy = ai_plan_new_hierarchy(requirement_text)
+            plan_items.append(
+                {
+                    "work_item": item,
+                    "mode": "existing_epic",
+                    "epic_decision": epic_decision,
+                    "selected_epic": selected_epic,
+                    "existing_stories": existing_stories,
+                    "story_plan": story_plan,
+                }
+            )
+        else:
+            new_plan = ai_plan_for_new_epic(item)
+            plan_items.append(
+                {
+                    "work_item": item,
+                    "mode": "new_epic",
+                    "epic_decision": epic_decision,
+                    "selected_epic": None,
+                    "existing_stories": [],
+                    "plan": new_plan,
+                }
+            )
+
     return {
-        "mode": "new_epic",
-        "epic_decision": epic_decision,
-        "selected_epic": None,
+        "decomposition": decomposition,
         "existing_epics": existing_epics,
-        "existing_stories": [],
-        "plan": new_hierarchy,
+        "plan_items": plan_items,
     }
 
 
@@ -647,190 +690,214 @@ def create_items_from_plan(plan_payload: Dict[str, Any]) -> Dict[str, Any]:
 
     created_items: List[Dict[str, Any]] = []
     errors: List[Dict[str, Any]] = []
+    created_epics_by_title: Dict[str, str] = {}
 
-    mode = plan_payload.get("mode")
-    epic_key: Optional[str] = None
-    story_key: Optional[str] = None
+    for item_plan in plan_payload.get("plan_items", []):
+        work_item = item_plan["work_item"]
+        mode = item_plan["mode"]
 
-    if mode == "new_epic":
-        hierarchy = plan_payload["plan"]
+        epic_key: Optional[str] = None
+        story_key: Optional[str] = None
 
-        epic_status, epic_result = create_jira_issue(
-            summary=hierarchy["epic"]["title"],
-            description_adf=build_adf_description(summary_text=hierarchy["epic"]["description"]),
-            issue_type_name=epic_type,
-        )
-        if epic_status != 201:
-            return {
-                "success": False,
-                "message": f"Epic creation failed. Status {epic_status}",
-                "details": epic_result,
-            }
+        if mode == "new_epic":
+            hierarchy = item_plan["plan"]
+            epic_title = hierarchy["epic"]["title"]
 
-        epic_key = epic_result.get("key")
-        created_items.append({"type": epic_type, "key": epic_key, "title": hierarchy["epic"]["title"]})
-
-        story_status, story_result = create_jira_issue(
-            summary=hierarchy["story"]["title"],
-            description_adf=build_adf_description(
-                summary_text=hierarchy["story"]["description"],
-                acceptance_criteria=hierarchy["story"].get("acceptance_criteria", []),
-            ),
-            issue_type_name=story_type,
-            parent_key=epic_key,
-        )
-        if story_status != 201:
-            errors.append(
-                {
-                    "type": story_type,
-                    "title": hierarchy["story"]["title"],
-                    "status": story_status,
-                    "details": story_result,
-                }
-            )
-        else:
-            story_key = story_result.get("key")
-            created_items.append({"type": story_type, "key": story_key, "title": hierarchy["story"]["title"]})
-
-        for task in hierarchy.get("tasks", []):
-            if story_key and subtask_type:
-                task_issue_type = subtask_type
-                parent_key = story_key
-            elif epic_key and task_type:
-                task_issue_type = task_type
-                parent_key = epic_key
-            else:
-                errors.append(
-                    {
-                        "type": "Task",
-                        "title": task["title"],
-                        "status": 0,
-                        "details": {"message": "No suitable Task/Sub-task issue type found."},
-                    }
-                )
-                continue
-
-            task_status, task_result = create_jira_issue(
-                summary=task["title"],
-                description_adf=build_adf_description(
-                    summary_text=task["description"],
-                    extra_sections=[
-                        ("Context", f"Generated from requirement planning flow for epic {epic_key}.")
-                    ],
-                ),
-                issue_type_name=task_issue_type,
-                parent_key=parent_key,
-            )
-
-            if task_status == 201:
+            if epic_title in created_epics_by_title:
+                epic_key = created_epics_by_title[epic_title]
                 created_items.append(
-                    {"type": task_issue_type, "key": task_result.get("key"), "title": task["title"]}
-                )
-            else:
-                errors.append(
                     {
-                        "type": task_issue_type,
-                        "title": task["title"],
-                        "status": task_status,
-                        "details": task_result,
+                        "type": "Reused New Epic",
+                        "key": epic_key,
+                        "title": epic_title,
                     }
                 )
+            else:
+                epic_status, epic_result = create_jira_issue(
+                    summary=epic_title,
+                    description_adf=build_adf_description(
+                        summary_text=hierarchy["epic"]["description"]
+                    ),
+                    issue_type_name=epic_type,
+                )
+                if epic_status != 201:
+                    errors.append(
+                        {
+                            "type": epic_type,
+                            "title": epic_title,
+                            "status": epic_status,
+                            "details": epic_result,
+                        }
+                    )
+                    continue
 
-    elif mode == "existing_epic":
-        selected_epic = plan_payload["selected_epic"]
-        inside_plan = plan_payload["inside_plan"]
-        epic_key = selected_epic["key"]
+                epic_key = epic_result.get("key")
+                created_epics_by_title[epic_title] = epic_key
+                created_items.append({"type": epic_type, "key": epic_key, "title": epic_title})
 
-        created_items.append({"type": "Existing Epic", "key": epic_key, "title": selected_epic["summary"]})
-
-        if inside_plan.get("story_decision") == "existing" and inside_plan.get("story_key"):
-            story_key = inside_plan["story_key"]
-            existing_story = next(
-                (
-                    story
-                    for story in plan_payload.get("existing_stories", [])
-                    if story["key"] == story_key
-                ),
-                None,
-            )
-            created_items.append(
-                {
-                    "type": "Existing Story",
-                    "key": story_key,
-                    "title": existing_story["summary"] if existing_story else story_key,
-                }
-            )
-        else:
-            new_story = inside_plan["new_story"]
             story_status, story_result = create_jira_issue(
-                summary=new_story["title"],
+                summary=hierarchy["story"]["title"],
                 description_adf=build_adf_description(
-                    summary_text=new_story["description"],
-                    acceptance_criteria=new_story.get("acceptance_criteria", []),
+                    summary_text=hierarchy["story"]["description"],
+                    acceptance_criteria=hierarchy["story"].get("acceptance_criteria", []),
+                    extra_sections=[("Source Work Item", work_item["title"])],
                 ),
                 issue_type_name=story_type,
                 parent_key=epic_key,
             )
-
             if story_status != 201:
                 errors.append(
                     {
                         "type": story_type,
-                        "title": new_story["title"],
+                        "title": hierarchy["story"]["title"],
                         "status": story_status,
                         "details": story_result,
                     }
                 )
+                continue
+
+            story_key = story_result.get("key")
+            created_items.append({"type": story_type, "key": story_key, "title": hierarchy["story"]["title"]})
+
+            for task in hierarchy.get("tasks", []):
+                if story_key and subtask_type:
+                    task_issue_type = subtask_type
+                    parent_key = story_key
+                elif epic_key and task_type:
+                    task_issue_type = task_type
+                    parent_key = epic_key
+                else:
+                    errors.append(
+                        {
+                            "type": "Task",
+                            "title": task["title"],
+                            "status": 0,
+                            "details": {"message": "No suitable Task/Sub-task issue type found."},
+                        }
+                    )
+                    continue
+
+                task_status, task_result = create_jira_issue(
+                    summary=task["title"],
+                    description_adf=build_adf_description(
+                        summary_text=task["description"],
+                        extra_sections=[("Source Work Item", work_item["title"])],
+                    ),
+                    issue_type_name=task_issue_type,
+                    parent_key=parent_key,
+                )
+
+                if task_status == 201:
+                    created_items.append(
+                        {"type": task_issue_type, "key": task_result.get("key"), "title": task["title"]}
+                    )
+                else:
+                    errors.append(
+                        {
+                            "type": task_issue_type,
+                            "title": task["title"],
+                            "status": task_status,
+                            "details": task_result,
+                        }
+                    )
+
+        elif mode == "existing_epic":
+            selected_epic = item_plan["selected_epic"]
+            story_plan = item_plan["story_plan"]
+            epic_key = selected_epic["key"]
+
+            created_items.append(
+                {
+                    "type": "Existing Epic",
+                    "key": epic_key,
+                    "title": selected_epic["summary"],
+                }
+            )
+
+            if story_plan.get("story_decision") == "existing" and story_plan.get("story_key"):
+                story_key = story_plan["story_key"]
+                existing_story = next(
+                    (
+                        s for s in item_plan.get("existing_stories", [])
+                        if s["key"] == story_key
+                    ),
+                    None,
+                )
+                created_items.append(
+                    {
+                        "type": "Existing Story",
+                        "key": story_key,
+                        "title": existing_story["summary"] if existing_story else story_key,
+                    }
+                )
             else:
+                new_story = story_plan["new_story"]
+                story_status, story_result = create_jira_issue(
+                    summary=new_story["title"],
+                    description_adf=build_adf_description(
+                        summary_text=new_story["description"],
+                        acceptance_criteria=new_story.get("acceptance_criteria", []),
+                        extra_sections=[("Source Work Item", work_item["title"])],
+                    ),
+                    issue_type_name=story_type,
+                    parent_key=epic_key,
+                )
+
+                if story_status != 201:
+                    errors.append(
+                        {
+                            "type": story_type,
+                            "title": new_story["title"],
+                            "status": story_status,
+                            "details": story_result,
+                        }
+                    )
+                    continue
+
                 story_key = story_result.get("key")
                 created_items.append({"type": story_type, "key": story_key, "title": new_story["title"]})
 
-        for task in inside_plan.get("tasks", []):
-            if story_key and subtask_type:
-                task_issue_type = subtask_type
-                parent_key = story_key
-            elif epic_key and task_type:
-                task_issue_type = task_type
-                parent_key = epic_key
-            else:
-                errors.append(
-                    {
-                        "type": "Task",
-                        "title": task["title"],
-                        "status": 0,
-                        "details": {"message": "No suitable Task/Sub-task issue type found."},
-                    }
-                )
-                continue
+            for task in story_plan.get("tasks", []):
+                if story_key and subtask_type:
+                    task_issue_type = subtask_type
+                    parent_key = story_key
+                elif epic_key and task_type:
+                    task_issue_type = task_type
+                    parent_key = epic_key
+                else:
+                    errors.append(
+                        {
+                            "type": "Task",
+                            "title": task["title"],
+                            "status": 0,
+                            "details": {"message": "No suitable Task/Sub-task issue type found."},
+                        }
+                    )
+                    continue
 
-            task_status, task_result = create_jira_issue(
-                summary=task["title"],
-                description_adf=build_adf_description(
-                    summary_text=task["description"],
-                    extra_sections=[
-                        ("Context", f"Generated under epic {epic_key}"),
-                        ("Story Context", f"Associated story: {story_key}" if story_key else "No story key available"),
-                    ],
-                ),
-                issue_type_name=task_issue_type,
-                parent_key=parent_key,
-            )
+                task_status, task_result = create_jira_issue(
+                    summary=task["title"],
+                    description_adf=build_adf_description(
+                        summary_text=task["description"],
+                        extra_sections=[("Source Work Item", work_item["title"])],
+                    ),
+                    issue_type_name=task_issue_type,
+                    parent_key=parent_key,
+                )
 
-            if task_status == 201:
-                created_items.append(
-                    {"type": task_issue_type, "key": task_result.get("key"), "title": task["title"]}
-                )
-            else:
-                errors.append(
-                    {
-                        "type": task_issue_type,
-                        "title": task["title"],
-                        "status": task_status,
-                        "details": task_result,
-                    }
-                )
-    else:
-        return {"success": False, "message": "Unknown planning mode.", "details": plan_payload}
+                if task_status == 201:
+                    created_items.append(
+                        {"type": task_issue_type, "key": task_result.get("key"), "title": task["title"]}
+                    )
+                else:
+                    errors.append(
+                        {
+                            "type": task_issue_type,
+                            "title": task["title"],
+                            "status": task_status,
+                            "details": task_result,
+                        }
+                    )
 
     return {
         "success": len(errors) == 0,
@@ -843,33 +910,34 @@ def create_items_from_plan(plan_payload: Dict[str, Any]) -> Dict[str, Any]:
 # ----------------------------
 # RENDER HELPERS
 # ----------------------------
-def render_plan(plan_payload: Dict[str, Any]) -> None:
-    mode = plan_payload.get("mode")
+def render_work_item_plan(item_plan: Dict[str, Any], index: int) -> None:
+    work_item = item_plan["work_item"]
+    mode = item_plan["mode"]
 
     st.markdown("<div class='section-card'>", unsafe_allow_html=True)
-    st.markdown("<div class='section-title'>AI Decision Summary</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='mini-label'>Work Item {index}</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='item-title'>{work_item.get('title', '')}</div>", unsafe_allow_html=True)
+    st.write(work_item.get("description", ""))
 
     if mode == "existing_epic":
-        epic_decision = plan_payload["epic_decision"]
-        selected_epic = plan_payload["selected_epic"]
-        inside_plan = plan_payload["inside_plan"]
+        selected_epic = item_plan["selected_epic"]
+        story_plan = item_plan["story_plan"]
 
         st.markdown(
             f"""
             <div class='decision-box'>
                 <strong>Epic decision:</strong> Use existing epic <strong>{selected_epic['key']} — {selected_epic['summary']}</strong><br>
-                <strong>Why:</strong> {epic_decision.get('reason', '')}
+                <strong>Why:</strong> {item_plan['epic_decision'].get('reason', '')}
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        if inside_plan.get("story_decision") == "existing":
-            story_key = inside_plan.get("story_key", "")
+        if story_plan.get("story_decision") == "existing":
+            story_key = story_plan.get("story_key", "")
             existing_story = next(
                 (
-                    s
-                    for s in plan_payload.get("existing_stories", [])
+                    s for s in item_plan.get("existing_stories", [])
                     if s["key"] == story_key
                 ),
                 None,
@@ -878,104 +946,92 @@ def render_plan(plan_payload: Dict[str, Any]) -> None:
             st.markdown(
                 f"""
                 <div class='decision-box'>
-                    <strong>Story decision:</strong> Use existing story <strong>{story_label}</strong><br>
-                    <strong>Why:</strong> {inside_plan.get('reason', '')}
+                    <strong>Story decision:</strong> Reuse existing story <strong>{story_label}</strong><br>
+                    <strong>Why:</strong> {story_plan.get('reason', '')}
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
         else:
-            new_story = inside_plan.get("new_story", {})
+            new_story = story_plan.get("new_story", {})
             st.markdown(
                 f"""
                 <div class='decision-box'>
                     <strong>Story decision:</strong> Create a new story under <strong>{selected_epic['key']}</strong><br>
-                    <strong>Why:</strong> {inside_plan.get('reason', '')}
+                    <strong>Why:</strong> {story_plan.get('reason', '')}
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-            st.markdown(f"**New Story:** {new_story.get('title', '')}")
+            st.write(f"**New Story:** {new_story.get('title', '')}")
             st.write(new_story.get("description", ""))
-            ac = new_story.get("acceptance_criteria", [])
-            if ac:
-                st.write("**Acceptance Criteria**")
-                for item in ac:
-                    st.write(f"- {item}")
+            for ac in new_story.get("acceptance_criteria", []):
+                st.write(f"- {ac}")
 
-        tasks = inside_plan.get("tasks", [])
-        if tasks:
+        if story_plan.get("tasks"):
             st.write("**Tasks to create**")
-            for task in tasks:
+            for task in story_plan["tasks"]:
                 st.write(f"- {task.get('title', '')}")
+
     else:
-        epic = plan_payload["plan"]["epic"]
-        story = plan_payload["plan"]["story"]
-        tasks = plan_payload["plan"].get("tasks", [])
+        hierarchy = item_plan["plan"]
 
         st.markdown(
             f"""
             <div class='decision-box'>
-                <strong>Epic decision:</strong> Create a brand new epic<br>
-                <strong>Why:</strong> {plan_payload['epic_decision'].get('reason', '')}
+                <strong>Epic decision:</strong> Create a new epic<br>
+                <strong>Why:</strong> {item_plan['epic_decision'].get('reason', '')}
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        st.markdown("**New Epic**")
-        st.write(f"**{epic.get('title', '')}**")
-        st.write(epic.get("description", ""))
+        st.write(f"**New Epic:** {hierarchy['epic'].get('title', '')}")
+        st.write(hierarchy["epic"].get("description", ""))
 
-        st.markdown("**Primary Story**")
-        st.write(f"**{story.get('title', '')}**")
-        st.write(story.get("description", ""))
+        st.write(f"**Primary Story:** {hierarchy['story'].get('title', '')}")
+        st.write(hierarchy["story"].get("description", ""))
+        for ac in hierarchy["story"].get("acceptance_criteria", []):
+            st.write(f"- {ac}")
 
-        ac = story.get("acceptance_criteria", [])
-        if ac:
-            st.write("**Acceptance Criteria**")
-            for item in ac:
-                st.write(f"- {item}")
-
-        if tasks:
+        if hierarchy.get("tasks"):
             st.write("**Tasks to create**")
-            for task in tasks:
+            for task in hierarchy["tasks"]:
                 st.write(f"- {task.get('title', '')}")
 
     st.markdown("</div>", unsafe_allow_html=True)
 
 
-def render_existing_context(plan_payload: Dict[str, Any]) -> None:
+def render_context_sections(plan_payload: Dict[str, Any]) -> None:
     epics = plan_payload.get("existing_epics", [])
-    stories = plan_payload.get("existing_stories", [])
+    plan_items = plan_payload.get("plan_items", [])
 
-    col1, col2 = st.columns(2)
+    st.markdown("<div class='section-card'>", unsafe_allow_html=True)
+    st.markdown("<div class='section-title'>Existing Epics Considered</div>", unsafe_allow_html=True)
+    if epics:
+        for batch in chunks(epics[:12], 3):
+            cols = st.columns(len(batch))
+            for col, epic in zip(cols, batch):
+                with col:
+                    st.write(f"**{epic['key']} — {epic['summary']}**")
+                    if epic.get("description"):
+                        st.write(epic["description"])
+                    if epic.get("status"):
+                        st.write(f"Status: {epic['status']}")
+    else:
+        st.write("No existing epics found.")
+    st.markdown("</div>", unsafe_allow_html=True)
 
-    with col1:
-        st.markdown("<div class='section-card'>", unsafe_allow_html=True)
-        st.markdown("<div class='section-title'>Existing Epics Considered</div>", unsafe_allow_html=True)
-        if epics:
-            for epic in epics[:10]:
-                st.markdown(f"**{epic['key']} — {epic['summary']}**")
-                if epic.get("description"):
-                    st.write(epic["description"])
-                st.write("---")
-        else:
-            st.write("No existing epics found.")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-    with col2:
-        st.markdown("<div class='section-card'>", unsafe_allow_html=True)
-        st.markdown("<div class='section-title'>Existing Stories Considered</div>", unsafe_allow_html=True)
-        if stories:
-            for story in stories[:10]:
-                st.markdown(f"**{story['key']} — {story['summary']}**")
+    for idx, item_plan in enumerate(plan_items, start=1):
+        if item_plan["mode"] == "existing_epic" and item_plan.get("existing_stories"):
+            st.markdown("<div class='section-card'>", unsafe_allow_html=True)
+            st.markdown(f"<div class='section-title'>Existing Stories Considered for Work Item {idx}</div>", unsafe_allow_html=True)
+            for story in item_plan["existing_stories"][:10]:
+                st.write(f"**{story['key']} — {story['summary']}**")
                 if story.get("description"):
                     st.write(story["description"])
                 st.write("---")
-        else:
-            st.write("No existing stories were used for this run.")
-        st.markdown("</div>", unsafe_allow_html=True)
+            st.markdown("</div>", unsafe_allow_html=True)
 
 
 # ----------------------------
@@ -987,9 +1043,8 @@ st.markdown("<h1 class='hero-title'>AI Jira Planning Assistant</h1>", unsafe_all
 st.markdown(
     """
     <div class='hero-subtitle'>
-        Paste messy requirements, notes, or rough ideas. The app will review your existing Jira epics,
-        look under the best matching epic for existing stories, and then make a logical planning decision
-        before creating work items in Jira.
+        Paste messy notes, rough requirements, or mixed ramblings. The app first breaks them into separate work items,
+        then checks Jira for existing epics and existing stories before deciding what should be reused and what should be created.
     </div>
     """,
     unsafe_allow_html=True,
@@ -997,24 +1052,12 @@ st.markdown(
 
 st.markdown(
     f"""
-    <div class='top-actions'>
-        <span class='top-pill'>Project Key: {PROJECT_KEY}</span>
-        <span class='top-pill'>AI Model: {MODEL_NAME}</span>
-        <span class='top-pill'>Epic + Story Reuse Enabled</span>
+    <div class='info-strip jira-link'>
+        Jira project: <a href="{PROJECT_LINK}" target="_blank">{PROJECT_LINK}</a>
     </div>
     """,
     unsafe_allow_html=True,
 )
-
-if PROJECT_LINK:
-    st.markdown(
-        f"""
-        <div class='info-strip jira-link'>
-            Jira project: <a href="{PROJECT_LINK}" target="_blank">{PROJECT_LINK}</a>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
 
 with st.expander("Connection details", expanded=False):
     st.write(f"**Jira URL loaded:** {'Yes' if JIRA_URL else 'No'}")
@@ -1024,35 +1067,47 @@ with st.expander("Connection details", expanded=False):
 
 requirement_text = st.text_area(
     "Paste messy requirements here",
-    height=220,
-    placeholder="Example: Users are complaining about login issues. Password reset is unreliable, mobile login is unstable, and we need better monitoring and error handling...",
+    height=240,
+    placeholder="Example: Need to improve password reset flow. Unrelated to that, we also need Twilio SMS integration, accounting downstream APIs, and a tooltip for login stabilization...",
 )
 
-col_a, col_b = st.columns([1, 1])
+col1, col2 = st.columns([1, 1])
 
-with col_a:
+with col1:
     if st.button("Generate Plan"):
         if not requirement_text.strip():
             st.error("Please paste some requirements first.")
         else:
             try:
-                with st.spinner("Reviewing Jira epics, stories, and generating a plan..."):
+                with st.spinner("Breaking down requirements, reviewing Jira, and building a plan..."):
                     plan_payload = generate_full_plan(requirement_text)
                     st.session_state["plan_payload"] = plan_payload
-                    st.session_state["requirement_text"] = requirement_text
                 st.success("Plan generated.")
             except Exception as exc:
                 st.error(f"Plan generation failed: {exc}")
 
-with col_b:
+with col2:
     if st.button("Clear"):
         st.session_state.pop("plan_payload", None)
-        st.session_state.pop("requirement_text", None)
         st.rerun()
 
 if "plan_payload" in st.session_state:
-    render_plan(st.session_state["plan_payload"])
-    render_existing_context(st.session_state["plan_payload"])
+    decomposition = st.session_state["plan_payload"].get("decomposition", {})
+
+    st.markdown("<div class='section-card'>", unsafe_allow_html=True)
+    st.markdown("<div class='section-title'>Decomposed Work Items</div>", unsafe_allow_html=True)
+    for idx, item in enumerate(decomposition.get("work_items", []), start=1):
+        st.write(f"**{idx}. {item.get('title', '')}**")
+        st.write(item.get("description", ""))
+        if item.get("reason"):
+            st.write(f"_Why separate:_ {item['reason']}")
+        st.write("---")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    for idx, item_plan in enumerate(st.session_state["plan_payload"].get("plan_items", []), start=1):
+        render_work_item_plan(item_plan, idx)
+
+    render_context_sections(st.session_state["plan_payload"])
 
     with st.expander("Raw Plan JSON", expanded=False):
         st.code(json.dumps(st.session_state["plan_payload"], indent=2), language="json")
@@ -1065,15 +1120,15 @@ if "plan_payload" in st.session_state:
             if result.get("success"):
                 st.success("Work items created in Jira.")
             else:
-                st.warning(result.get("message", "Completed with issues."))
+                st.warning(result.get("message", "Completed with some issues."))
 
             if result.get("created_items"):
                 st.markdown("<div class='section-card'>", unsafe_allow_html=True)
-                st.markdown("<div class='section-title'>Created / Used Items</div>", unsafe_allow_html=True)
+                st.markdown("<div class='section-title'>Created / Reused Items</div>", unsafe_allow_html=True)
                 for item in result["created_items"]:
                     issue_key = item.get("key", "")
                     title = item.get("title", "")
-                    if issue_key and JIRA_URL:
+                    if issue_key:
                         issue_url = f"{JIRA_URL}/browse/{issue_key}"
                         st.markdown(f"- **{item['type']}**: [{issue_key}]({issue_url}) — {title}")
                     else:
@@ -1097,8 +1152,7 @@ if "plan_payload" in st.session_state:
 st.markdown(
     """
     <div class='small-note'>
-        Notes: This version intelligently reuses existing epics and stories when there is a strong match.
-        If your Jira configuration differs, the app will now show the real error instead of pretending everything worked.
+        This version separates unrelated work first, then checks for existing epics and stories before creating anything new.
     </div>
     """,
     unsafe_allow_html=True,
